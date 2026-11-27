@@ -40,58 +40,12 @@ module acq_top #(
     output wire                      fft_error_en_o,
     output wire                     track_sample_valid_o,//fir_o
     output wire signed [FIR_WID-1:0] track_sample_i_o,
-    output wire signed [FIR_WID-1:0] track_sample_q_o,
-    output wire [34:0]              dbg_par_product_o,
-    output wire [SUM_WID-1:0]       dbg_sum_pipe_o,
-    output wire                     dbg_stat_done_o,
-    output wire                     dbg_stat_success_o
+    output wire signed [FIR_WID-1:0] track_sample_q_o
 );
 
 localparam integer STORE_SAMPLE_NUM = 32768;
 localparam integer RES_MULT_LATENCY = 3;
-// Power and FFT results are produced by different pipelines. This small FIFO
-// associates the power/code metadata with each FFT-frame peak.
-reg [POWER_WID-1:0] meta_power [0:15];//power of 2046 codephase
-reg [10:0] meta_code [0:15];
-reg [4:0] meta_wr, meta_rd;// 元数据 FIFO：对齐同一码相位的功率与 FFT 结果，送入统计模块。
-wire meta_last = (meta_code[meta_rd[3:0]] == 11'd2045);
-wire [POWER_WID-1:0] stat_power_i = meta_power[meta_rd[3:0]];
-// Ping-pong store and phase-scan path.
-wire store_full;
-reg scan_active;
-reg read_en;
-reg scan_bank;
-reg [7:0] row_addr;
-reg [10:0] code_phase;
-reg pn_init;
-reg stat_clear;
-wire store_rd_en;
-wire [7:0] store_row;
-wire [ROW_WID-1:0] store_data;
-reg [ROW_WID-1:0] store_data_d1;
-reg store_last_d1;
 
-wire pn_en;
-wire [127:0] pn_data;
-wire coh_en, coh_last;
-wire signed [COH_WID-1:0] coh_i, coh_q;
-wire power_en;
-wire [POWER_WID-1:0] phase_power;
-wire square_en, square_last;
-wire signed [FFT_IN_WID-1:0] square_i, square_q;
-wire fft_ready, fft_en, fft_last;
-wire signed [FFT_OUT_WID-1:0] fft_i, fft_q;
-wire [7:0] fft_bin;
-wire peak_en;
-wire [FFT_OUT_WID:0] fft_peak_value;
-wire [7:0] fft_peak_bin;
-wire stat_done, stat_success;
-assign dbg_stat_done_o = stat_done;
-assign dbg_stat_success_o = stat_success;
-wire [POWER_WID-1:0] stat_max;
-wire [10:0] stat_code;
-wire [7:0] stat_bin;
-wire [SUM_WID-1:0] stat_sum;
 // Stage controller interface.
 wire ctrl_capture_start;
 wire ctrl_capture_bank;
@@ -134,9 +88,47 @@ assign track_sample_valid_o = fir_valid_en;
 assign track_sample_i_o = fir_i;
 assign track_sample_q_o = fir_q;
 
+// Ping-pong store and phase-scan path.
+wire store_full;
+reg scan_active;
+reg read_en;
+reg scan_bank;
+reg [7:0] row_addr;
+reg [10:0] code_phase;
+reg pn_init;
+reg stat_clear;
+wire store_rd_en;
+wire [7:0] store_row;
+wire [ROW_WID-1:0] store_data;
+reg [ROW_WID-1:0] store_data_d1;
+reg store_last_d1;
 
+wire pn_en;
+wire [127:0] pn_data;
+wire coh_en, coh_last;
+wire signed [COH_WID-1:0] coh_i, coh_q;
+wire power_en;
+wire [POWER_WID-1:0] phase_power;
+wire square_en, square_last;
+wire signed [FFT_IN_WID-1:0] square_i, square_q;
+wire fft_ready, fft_en, fft_last;
+wire signed [FFT_OUT_WID-1:0] fft_i, fft_q;
+wire [7:0] fft_bin;
+wire peak_en;
+wire [FFT_OUT_WID:0] fft_peak_value;
+wire [7:0] fft_peak_bin;
+wire stat_done, stat_success;
+wire [POWER_WID-1:0] stat_max;
+wire [10:0] stat_code;
+wire [7:0] stat_bin;
+wire [SUM_WID-1:0] stat_sum;
 
-
+// Power and FFT results are produced by different pipelines. This small FIFO
+// associates the power/code metadata with each FFT-frame peak.
+reg [POWER_WID-1:0] meta_power [0:15];//power of 2046 codephase
+reg [10:0] meta_code [0:15];
+reg [4:0] meta_wr, meta_rd;//FIFO,һ������λ��fft��power֧·���Ȱ�power���������ȵ�fft_peak�����һ������ͳ��statisticsģ�飬��һ������λ�Ĺ��ʺ�fft����
+wire meta_last = (meta_code[meta_rd[3:0]] == 11'd2045);
 
 // Final residual-frequency hardware.
 wire signed [8:0] final_signed_bin =
@@ -162,12 +154,12 @@ acq_freq_lut u_final_freq_lut (
 );
 
 wire final_bank_first_2x = (ctrl_stage == 2'd2) && capture_en && ds_en &&
-                            (capture_sample_count == 15'd0);// 当前阶段写入采样 bank 的第一个样本。
+                            (capture_sample_count == 15'd0);//���׶�д��bank��һ����
 
 acq_track_handoff u_track_handoff (
     .clk                    (clk),
     .rst                    (rst),
-    .sample_8x_valid_i      (fir_valid_en),// 滤波后采样有效信号。
+    .sample_8x_valid_i      (fir_valid_en),//fir_en 8����� ��ds_en��2���������������1clk
     .final_bank_first_2x_i  (final_bank_first_2x),
     .result_valid_i         (final_math_done),
     .result_success_i       (success_en_o),
@@ -221,7 +213,7 @@ acq_ctrl #(
     .final_bin_o        (ctrl_final_bin),
     .final_max_o        (ctrl_final_max),
     .final_sum_o        (ctrl_final_sum),
-    .stage_o            (ctrl_stage),
+    .stage_o            (ctrl_stage),// 0-coarse search;1-second search;2:final search
     .busy_o             (busy_en_o),
     .done_o             (done_en_o),
     .success_o          (success_en_o),
@@ -230,6 +222,53 @@ acq_ctrl #(
 
 // Capture, scan and final-result sequencing. All arithmetic IP latency is
 // represented by explicit valid pipelines or by the IP's AXI valid signal.
+// Single-cycle control strobes are kept in a separate process.  Every signal
+// has mutually exclusive set/clear paths and is assigned once per path.
+always @(posedge clk or posedge rst)
+begin
+    if (rst)
+    begin
+        fcw_en <= 1'b0;
+        phase_init <= 1'b0;
+        store_clear <= 1'b0;
+        pn_init <= 1'b0;
+        stat_clear <= 1'b0;
+        final_math_done <= 1'b0;
+    end
+    else
+    begin
+        if (ctrl_capture_start)
+            fcw_en <= 1'b1;
+        else
+            fcw_en <= 1'b0;
+
+        if (ctrl_capture_start)
+            phase_init <= 1'b1;
+        else
+            phase_init <= 1'b0;
+
+        if (ctrl_capture_start)
+            store_clear <= 1'b1;
+        else
+            store_clear <= 1'b0;
+
+        if (ctrl_scan_start)
+            pn_init <= 1'b1;
+        else
+            pn_init <= 1'b0;
+
+        if (ctrl_scan_start)
+            stat_clear <= 1'b1;
+        else
+            stat_clear <= 1'b0;
+
+        if (residual_valid_pipe[RES_MULT_LATENCY-1])
+            final_math_done <= 1'b1;
+        else
+            final_math_done <= 1'b0;
+    end
+end
+
 always @(posedge clk or posedge rst)
 begin
     if (rst)
@@ -239,22 +278,16 @@ begin
         capture_sample_count <= 15'd0;
         capture_bank <= 1'b0;
         capture_freq <= 6'd0;
-        fcw_en <= 1'b0;
-        phase_init <= 1'b0;
-        store_clear <= 1'b0;
         scan_active <= 1'b0;
         read_en <= 1'b0;
         scan_bank <= 1'b0;
         row_addr <= 8'd0;
         code_phase <= 11'd0;
-        pn_init <= 1'b0;
-        stat_clear <= 1'b0;
         store_data_d1 <= {ROW_WID{1'b0}};
         store_last_d1 <= 1'b0;
         meta_wr <= 5'd0;
         meta_rd <= 5'd0;
         residual_valid_pipe <= {RES_MULT_LATENCY{1'b0}};
-        final_math_done <= 1'b0;
         code_phase_o <= 11'd0;
         coarse_freq_o <= 20'sd0;
         residual_freq_o <= 32'sd0;
@@ -263,12 +296,6 @@ begin
     end
     else
     begin
-        fcw_en <= 1'b0;
-        phase_init <= 1'b0;
-        store_clear <= 1'b0;
-        pn_init <= 1'b0;
-        stat_clear <= 1'b0;
-        final_math_done <= 1'b0;
         residual_valid_pipe <= {residual_valid_pipe[RES_MULT_LATENCY-2:0],
                                 ctrl_math_start};
 
@@ -279,9 +306,6 @@ begin
             capture_sample_count <= 15'd0;
             capture_bank <= ctrl_capture_bank;
             capture_freq <= ctrl_capture_freq;
-            fcw_en <= 1'b1;
-            phase_init <= 1'b1;
-            store_clear <= 1'b1;
         end
         else if (capture_start_pending)
         begin
@@ -304,8 +328,6 @@ begin
             row_addr <= 8'd0;
             code_phase <= 11'd0;
             read_en <= 1'b1;
-            pn_init <= 1'b1;
-            stat_clear <= 1'b1;
             meta_wr <= 5'd0;
             meta_rd <= 5'd0;
         end
@@ -355,7 +377,6 @@ begin
                               residual_scaled;
             code_phase_o <= ctrl_final_code + 1'b1;
             peak_power_o <= ctrl_final_max;
-            final_math_done <= 1'b1;
         end
     end
 end
@@ -485,18 +506,16 @@ acq_statistics_v2 #(
     .rst(rst),
     .clear_i(stat_clear),
     .valid_i(peak_en),
-    .power_i(stat_power_i),
+    .power_i(meta_power[meta_rd[3:0]]),
     .code_i(meta_code[meta_rd[3:0]]),
     .bin_i(fft_peak_bin),
     .last_i(meta_last),
     .done_o(stat_done),
-    .success_o(stat_success),
+    .success_o(stat_success),//Ƶ��par>=2
     .max_o(stat_max),
     .code_o(stat_code),
     .bin_o(stat_bin),
-    .sum_o(stat_sum),
-    // .dbg_par_product_o(dbg_par_product_o),
-    // .dbg_sum_pipe_o(dbg_sum_pipe_o)
+    .sum_o(stat_sum)
 );
 
 endmodule

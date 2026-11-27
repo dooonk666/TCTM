@@ -1,5 +1,7 @@
 # TCTM Git 操作指南（Windows / PowerShell）
 
+> 当前约定：`scripts/`、`reports/` 仅本地保留，不上传 Git。本文后面列出的脚本命令仅适用于保留这些脚本的原电脑；克隆仓库后请按 README 的说明在 Vivado 中手动创建工程和添加源码。
+
 仓库：<https://github.com/dooonk666/TCTM>
 
 本机工作目录：`E:\k7_clean`
@@ -65,7 +67,7 @@ git stash pop
 | `ip/**/*.xci`、`ip/**/*.xcix` | 27 个 Vivado IP 配置；其中 `vio_1` 是二进制 Core Container |
 | `constraints/` | 引脚、时钟及时序约束 |
 | `data/` | ROM / FIR 系数及 AD9361 初始化数据，不能漏传 |
-| `scripts/`、`open_vivado.bat` | 工程重建、综合、仿真和启动脚本 |
+| `open_vivado.bat` | 本机启动入口；依赖未上传的本地脚本，换电脑用 Vivado 手动建立工程 |
 | `matlab/` | DTTL 参考算法、绘图源码及对照说明；运行日志不上传 |
 | 根目录说明与 Git 配置 | README、使用说明、本指南、`.gitignore`、`.gitattributes` |
 

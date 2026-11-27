@@ -31,6 +31,13 @@ module rec_top(
     input wire [19:0] PLL_C1,
     input wire [19:0] PLL_C2,
     input wire [19:0] PLL_C3,
+
+    input wire uart_byte_ready_i,
+
+    output wire [7:0] uart_byte_o,
+    output wire uart_byte_valid_o,
+    output wire uart_overflow_o,
+
     output wire [2:0]  dbg_rx_state,
     output wire        dbg_start,
     output wire        dbg_acq_busy,
@@ -39,8 +46,8 @@ module rec_top(
     output wire        dbg_fft_error,
     output wire [10:0] dbg_code_phase,
     output wire        dbg_pn0_valid,
-    output wire [34:0] dbg_par_product,
-    output wire [34:0] dbg_sum_pipe,
+    // output wire [34:0] dbg_par_product,
+    // output wire [34:0] dbg_sum_pipe,
     output wire        dbg_ctrl_done
     );
 
@@ -64,8 +71,8 @@ module rec_top(
     wire                      acq_busy_en_o;
     wire                      acq_done_en_o;
     wire                      acq_success_en_o;
-    wire                      acq_stat_done_en_o;
-    wire                      acq_stat_success_en_o;
+    // wire                      acq_stat_done_en_o;
+    // wire                      acq_stat_success_en_o;
     wire [10:0]               acq_code_phase_o;
     wire signed [19:0]        acq_coarse_freq_o;
     wire signed [31:0]        acq_residual_freq_o;
@@ -98,8 +105,8 @@ module rec_top(
     assign dbg_start    = start_en_i;
     assign dbg_acq_busy = acq_busy_en_o;
     assign dbg_rx_state         = rx_state;
-    assign dbg_acq_done         = acq_stat_done_en_o;
-    assign dbg_acq_success      = acq_stat_success_en_o;
+    // assign dbg_acq_done         = acq_stat_done_en_o;
+    // assign dbg_acq_success      = acq_stat_success_en_o;
     assign dbg_ctrl_done        = acq_done_en_o;
     assign dbg_fft_error        = acq_fft_error_en_o;
     assign dbg_code_phase       = acq_code_phase_o;
@@ -149,11 +156,9 @@ module rec_top(
         .fft_error_en_o(acq_fft_error_en_o),
         .track_sample_valid_o(acq_track_sample_valid_o),
         .track_sample_i_o(acq_track_sample_i_o),
-        .track_sample_q_o(acq_track_sample_q_o),
-        .dbg_par_product_o(dbg_par_product),
-        .dbg_sum_pipe_o(dbg_sum_pipe),
-        .dbg_stat_done_o(acq_stat_done_en_o),
-        .dbg_stat_success_o(acq_stat_success_en_o)
+        .track_sample_q_o(acq_track_sample_q_o)
+        // .dbg_stat_done_o(acq_stat_done_en_o),
+        // .dbg_stat_success_o(acq_stat_success_en_o)
     );
     
     TMTC_Track_Top u_TMTC_Track_Top(
@@ -177,6 +182,21 @@ module rec_top(
         .track_lock_valid(track_lock_valid),
         .symbol_out_valid(track_symbol_out_valid),
         .symbol_out(track_symbol_out)
+    );
+
+    symbol2bit u_symbol2bit (
+        .clk            (clk),
+        .rst            (rst),
+
+        .enable_i       (Track_enable),
+        .symbol_valid_i (track_symbol_out_valid),
+        .symbol_data_i  (track_symbol_out),
+
+        .byte_data_o    (uart_byte_o),
+        .byte_valid_o   (uart_byte_valid_o),
+        .byte_ready_i   (uart_byte_ready_i),
+
+        .overflow_o     (uart_overflow_o)
     );
 
 

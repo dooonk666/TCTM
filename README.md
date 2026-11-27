@@ -1,5 +1,9 @@
 # K7 工程使用说明
 
+**当前上传范围约定：`scripts/` 和 `reports/` 仅保留在本机，不上传 Git。下文所有 `scripts/...` 命令都是本机辅助流程，克隆仓库不会包含它们。** 换电脑需在 Vivado 2020.2 新建工程（器件 `xc7k325tffg676-1`），按原位置添加 `rtl/`、`constraints/`、`data/`、`ip/` 下的配置与 `sim/` 测试平台，取消 Copy sources into project；设计顶层设为 `TCTM_uplink_top`，并重新生成 IP 输出。
+
+新增源码、仿真和 IP 的统一放置方式见 [目录与新增文件指南](目录与新增文件指南.md)。通过 `open_vivado.bat` 启动时自动登记根目录下的源码并检查目录；新增 IP 可使用 `k7_create_ip` 命令。IP 数量以 `ip/` 中当前配置为准，下面的 27 个 IP 为历史迁移基线。
+
 ## 遥控解帧 CSV 测试
 
 编辑 `sim/data/telecommand_tx_frames.csv`，运行 `./scripts/run_telecommand_csv_sim.ps1`。

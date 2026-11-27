@@ -20,8 +20,10 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 
-module TCTM_uplink_top(
-    input clk_25M_in,//25MHz G22
+module TCTM_uplink_top #(
+    parameter UART_TEST_MODE = 1'b0 // 0: symbol2bit receiver data; 1: fixed UART test.
+)(
+    input clk_25M_in,//25MHz G22: preserve the original working board connection
     //Peripheral 1: AD9361
 	//Receiver
 	input Rx_clk_9361,      //AB11
@@ -43,7 +45,8 @@ module TCTM_uplink_top(
 	output [3:0] CONTROL_I_9361,
 	input  [7:0] CONTROL_O_9361,
     input rs422,
-    output CLK_SEL
+    output CLK_SEL,
+    output tx_serial
     );
     
     wire clk_40MHz;
@@ -234,6 +237,11 @@ module TCTM_uplink_top(
     .dout_i    (rx_data_i),
     .dout_q    (rx_data_q)
     );
+
+    wire [7:0] rec_uart_byte;
+    wire       rec_uart_valid;
+    wire       rec_uart_overflow;
+    wire       uart_full;
     
     // ============================================================
     // Receiver algorithm
@@ -245,6 +253,11 @@ module TCTM_uplink_top(
         .PLL_C1               (track_cfg_sync[61:42]),
         .PLL_C2               (track_cfg_sync[41:22]),
         .PLL_C3               (track_cfg_sync[21:2]),
+
+        .uart_byte_o           (rec_uart_byte),
+        .uart_byte_valid_o     (rec_uart_valid),
+        .uart_overflow_o       (rec_uart_overflow),
+        .uart_byte_ready_i     (!uart_full),
     
         .rx_adc_en            (rx_data_en),
         .rx_adc_i             (rx_data_i),
@@ -258,11 +271,54 @@ module TCTM_uplink_top(
         .dbg_fft_error        (dbg_fft_error),
         .dbg_code_phase       (dbg_code_phase),
         .dbg_pn0_valid        (dbg_pn0_valid),
-        .dbg_par_product      (dbg_par_product),
-        .dbg_sum_pipe         (dbg_sum_pipe),
         .dbg_ctrl_done        (dbg_ctrl_done)
+        // .dbg_par_product      (dbg_par_product),
+        // .dbg_sum_pipe         (dbg_sum_pipe),
     );
-    
+
+    // The UART smoke test needs only the main MMCM, not AD9361/acquisition.
+    (* ASYNC_REG = "TRUE" *) reg [7:0] uart_test_reset_sync = 8'hFF;
+    always @(posedge clk_125MHz or negedge locked) begin
+        if (!locked) uart_test_reset_sync <= 8'hFF;
+        else uart_test_reset_sync <= {uart_test_reset_sync[6:0], 1'b0};
+    end
+    wire uart_test_rst = uart_test_reset_sync[7];
+    wire [7:0] uart_test_byte;
+    wire uart_test_valid;
+    wire serial_tx_rst = UART_TEST_MODE ? uart_test_rst : rec_rst_125m;
+    wire [7:0] serial_tx_byte = UART_TEST_MODE ? uart_test_byte : rec_uart_byte;
+    wire serial_tx_valid = UART_TEST_MODE ? uart_test_valid : rec_uart_valid;
+
+    generate
+        if (UART_TEST_MODE) begin : g_uart_test
+            uart_test_source u_uart_test_source (
+                .clk(clk_125MHz),
+                .rst(uart_test_rst),
+                .ready_i(!uart_full),
+                .valid_o(uart_test_valid),
+                .data_o(uart_test_byte)
+            );
+        end else begin : g_uart_receiver
+            assign uart_test_valid = 1'b0;
+            assign uart_test_byte = 8'h00;
+        end
+    endgenerate
+
+    tx_module_tx u_serial_tx (
+        .clk              (clk_125MHz),
+        .rst              (serial_tx_rst),
+
+        .BAUD_RATE        (28'd115200),
+        .LOCAL_CLOCK_FREQ (28'd125000000),
+
+        .din_en           (serial_tx_valid && !uart_full),
+        .din              (serial_tx_byte),
+
+        .tx_out           (tx_serial),
+        .error            (uart_full)
+    );
+
+
     ila_rec u_ila_rec (
         .clk     (clk_125MHz),
         .probe0  (rx_data_en),
@@ -277,10 +333,31 @@ module TCTM_uplink_top(
         .probe9  (dbg_code_phase),
         .probe10 (dbg_pn0_valid),
         .probe11 (dbg_ctrl_done),
-        .probe12 (dbg_par_product),
-        .probe13 (dbg_sum_pipe),
-        .probe14(u_rec_top.acq_tracking_fcw_o),
-        .probe15(u_rec_top.acq_tracking_fcw_valid_o)
+        .probe12(u_rec_top.acq_tracking_fcw_o),
+        .probe13(u_rec_top.acq_tracking_fcw_valid_o),
+        // UART debug (probe14..23); keep these existing ports unchanged.
+        .probe14(serial_tx_rst),                        // 1: active-high UART reset
+        .probe15(u_rec_top.Track_enable),               // 1: packing enable
+        .probe16(u_rec_top.track_symbol_out_valid),     // 1: input bit valid
+        .probe17(serial_tx_valid),                     // 1: selected byte valid
+        .probe18(serial_tx_byte),                      // 8: selected byte
+        .probe19(uart_full),                           // 1: FIFO backpressure
+        .probe20(rec_uart_overflow),                   // 1: sticky packer overflow
+        .probe21(tx_serial),                           // 1: UART pin waveform
+        .probe22(u_serial_tx.STATE),                   // 4: UART state machine
+        .probe23(u_rec_top.u_symbol2bit.bit_count),     // 3: valid-bit count
+        // Acquisition debug: manually configure ila_rec for 34 probes.
+        .probe24(u_rec_top.u_acq_top.ctrl_stage),       // 2
+        .probe25(u_rec_top.u_acq_top.ctrl_scan_freq),   // 6
+        .probe26(u_rec_top.u_acq_top.stat_max),         // 24
+        .probe27(u_rec_top.u_acq_top.stat_sum),         // 35
+        .probe28(u_rec_top.u_acq_top.stat_success),     // 1
+        .probe29(u_rec_top.u_acq_top.u_acq_ctrl.best_freq),     // 6
+        .probe30(u_rec_top.u_acq_top.u_acq_ctrl.best_valid),    // 1
+        .probe31(u_rec_top.u_acq_top.u_acq_ctrl.selected_freq), // 6
+        // One probe per array; stage [0] is in the least-significant slice.
+        .probe32(u_rec_top.u_acq_top.u_stat.sum_pipe[3]),
+        .probe33(u_rec_top.u_acq_top.u_stat.max_pipe[3])
     );
 
     ILA_CONFIG ila_40M (
@@ -312,7 +389,7 @@ module TCTM_uplink_top(
     .clk(clk_40MHz),                // input wire clk
     .probe_out0(vio_probe_out0) // output wire [9 : 0] probe_out0
     );
-    // Tracking debug: configure ila_data for 33 probes.
+    // Tracking debug: configure ila_data for 34 probes (probe0..33).
     // FCW_preset_reg and FCW_reg are 36 bits each; NCO_incr stays on probe11.
     ila_data ila_track (
         .clk(clk_125MHz),
@@ -346,7 +423,11 @@ module TCTM_uplink_top(
         .probe27(u_rec_top.u_TMTC_Track_Top.PLL_DDS.FCW_preset_reg),
         .probe28(u_rec_top.u_TMTC_Track_Top.PLL_DDS.FCW_reg),
         .probe29(u_rec_top.u_TMTC_Track_Top.PLL_PD.PD),
-        .probe30(u_rec_top.u_TMTC_Track_Top.PLL_PD.PD_en)
+        .probe30(u_rec_top.u_TMTC_Track_Top.PLL_PD.PD_en),
+        // PLL_NCO outputs; OUTPUT_WIDTH is 8 for the current PLL_DDS instance.
+        .probe31(u_rec_top.u_TMTC_Track_Top.PLL_DDS.sample_out_en), // 1
+        .probe32(u_rec_top.u_TMTC_Track_Top.PLL_DDS.sample_out_i),  // 8
+        .probe33(u_rec_top.u_TMTC_Track_Top.PLL_DDS.sample_out_q)   // 8
     );
     
     vio_1 vio_1 (
