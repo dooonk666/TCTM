@@ -1,3 +1,5 @@
+# Restore the original board clock connection; G22 is labelled GCLK_CONFIG.
+# Do not substitute the PHY clock on E11 without verifying the actual board.
 set_property PACKAGE_PIN G22 [get_ports clk_25M_in]
 set_property IOSTANDARD LVCMOS33 [get_ports clk_25M_in]
 set_property PACKAGE_PIN AB11 [get_ports Rx_clk_9361]
@@ -50,6 +52,9 @@ set_property PACKAGE_PIN AF7 [get_ports {Tx_data_9361[3]}]
 set_property PACKAGE_PIN AF10 [get_ports {Tx_data_9361[2]}]
 set_property PACKAGE_PIN AD10 [get_ports {Tx_data_9361[1]}]
 set_property PACKAGE_PIN AC8 [get_ports {Tx_data_9361[0]}]
+# 发射引脚
+set_property PACKAGE_PIN D14 [get_ports tx_serial]
+set_property IOSTANDARD LVCMOS33 [get_ports tx_serial]
 
 set_property IOSTANDARD LVCMOS18 [get_ports {CONTROL_I_9361[3]}]
 set_property IOSTANDARD LVCMOS18 [get_ports {CONTROL_I_9361[2]}]
