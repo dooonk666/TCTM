@@ -36,7 +36,7 @@ module PLL_NCO(
     );
 
 parameter OUTPUT_WIDTH = 8;
-parameter CUTOFF_SHIFT_RIGHT = 2;
+parameter CUTOFF_SHIFT_RIGHT = 3;
 
 input clk;
 input rst;
